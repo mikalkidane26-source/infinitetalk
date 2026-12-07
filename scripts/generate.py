@@ -210,12 +210,22 @@ def generate(args):
                                     args.width, args.height, frames, arch, vram, use_rife, seed)
                 try:
                     generated = run_graph(graph, frames, started + 5400)
-                except GraphError as error:
-                    if use_rife and error.node == "rife":
-                        print("gen RIFE a échoué, reprise à 25 images/s", flush=True)
-                        comfy_request("/free", {"unload_models": True, "free_memory": True})
-                        continue
-                    raise
+                except (GraphError, ConnectionError, urllib.error.URLError) as error:
+                    rife_failed = isinstance(error, GraphError) and error.node == "rife"
+                    server_stopped = isinstance(error, (ConnectionError, urllib.error.URLError))
+                    if not use_rife or not (rife_failed or server_stopped):
+                        raise
+                    print("gen Reprise à 25 images/s après une erreur avec RIFE", flush=True)
+                    recovery_deadline = min(started + 5400, time.monotonic() + 90)
+                    while True:
+                        try:
+                            comfy_request("/free", {"unload_models": True, "free_memory": True})
+                            break
+                        except (ConnectionError, urllib.error.URLError):
+                            if time.monotonic() >= recovery_deadline:
+                                raise
+                            time.sleep(2)
+                    continue
                 shutil.move(generated, args.output)
                 break
         finally:

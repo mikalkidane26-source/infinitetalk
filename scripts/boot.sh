@@ -41,7 +41,22 @@ class Logs(http.server.SimpleHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("0.0.0.0", 8189), partial(Logs, directory=str(root))).serve_forever()
 PYTHON
 logs_pid=$!
-bash "$scripts/setup-prod.sh" >"$logs/comfyui.log" 2>&1 &
+superviser_comfy() {
+  local child
+  bash "$scripts/setup-prod.sh" &
+  child=$!
+  trap 'kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 0' TERM INT
+  while true; do
+    wait "$child" || true
+    [[ -f "$logs/.comfy-ready" ]] || return 1
+    printf 'ComfyUI arrêté. Redémarrage du serveur local.\n'
+    "$python" "${COMFYUI_DIR:-/workspace/ComfyUI}/main.py" --listen 127.0.0.1 --port 8188 &
+    child=$!
+    sleep 2
+  done
+}
+rm -f "$logs/.comfy-ready"
+superviser_comfy >"$logs/comfyui.log" 2>&1 &
 comfy_pid=$!
 trap 'kill "$comfy_pid" "$logs_pid" 2>/dev/null || true' EXIT
 trap 'exit 143' TERM
@@ -56,6 +71,8 @@ until curl --silent --fail --max-time 3 http://127.0.0.1:8188/system_stats >/dev
   fi
   sleep 5
 done
+
+touch "$logs/.comfy-ready"
 
 if [[ ! -f "$scripts/worker.py" ]]; then
   printf 'Worker GPU absent.\n' >&2
