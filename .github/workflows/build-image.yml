@@ -3,7 +3,7 @@ name: Image InfiniteTalk
 on:
   push:
     branches: [main]
-    paths: [Dockerfile, scripts/setup-prod.sh, scripts/boot.sh, .github/workflows/build-image.yml]
+    paths: [Dockerfile, .dockerignore, "scripts/**", "tests/**", .github/workflows/build-image.yml]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Tester le worker
+        run: python3 -m unittest discover -s tests
       - name: Libérer l’espace disque du runner
         run: |
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL

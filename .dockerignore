@@ -2,3 +2,4 @@
 !Dockerfile
 !scripts/
 !scripts/*.sh
+!scripts/*.py
