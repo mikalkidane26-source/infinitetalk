@@ -1,0 +1,34 @@
+name: Image InfiniteTalk
+
+on:
+  push:
+    branches: [main]
+    paths: [Dockerfile, scripts/setup-prod.sh, scripts/boot.sh, .github/workflows/build-image.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: infinitetalk-comfy-main
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libérer l’espace disque du runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+          df -h
+      - name: Construire et publier
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/infinitetalk-comfy:latest"
+          docker buildx build --platform linux/amd64 --push --tag "$image" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" .
