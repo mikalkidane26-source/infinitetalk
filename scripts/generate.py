@@ -96,11 +96,17 @@ def build_graph(image, audio, prefix, width, height, frames, arch, vram_mib, int
                 model="InfiniteTalk/Wan2_1-InfiniteTalk-Single_fp8_e4m3fn_scaled_KJ.safetensors")
     lora = node("lora", "WanVideoLoraSelect", lora="lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
                 strength=1.0, merge_loras=False)
-    swap = node("swap", "WanVideoBlockSwap", blocks_to_swap=20 if vram_mib <= 25 * 1024 else 10,
+    attention = os.getenv("IT_ATTENTION") or ("sageattn" if arch.startswith("12.") else "sdpa")
+    if attention not in {"sageattn", "sdpa"}:
+        raise ValueError("Unsupported IT_ATTENTION")
+    blocks = int(os.getenv("IT_BLOCKSWAP") or (20 if vram_mib <= 25 * 1024 else 10))
+    if not 0 <= blocks <= 40:
+        raise ValueError("IT_BLOCKSWAP must be between 0 and 40")
+    swap = node("swap", "WanVideoBlockSwap", blocks_to_swap=blocks,
                 offload_img_emb=False, offload_txt_emb=False, prefetch_blocks=1)
     model = node("model", "WanVideoModelLoader", model="Wan2_1-I2V-14B-720p_fp8_e4m3fn_scaled_KJ.safetensors",
                  base_precision="bf16", quantization="disabled", load_device="offload_device",
-                 attention_mode="sageattn" if arch.startswith("12.") else "sdpa",
+                 attention_mode=attention,
                  block_swap_args=swap, lora=lora, multitalk_model=talk)
     prompt = node("text", "WanVideoTextEncodeCached", model_name="umt5-xxl-enc-bf16.safetensors",
                   precision="bf16", positive_prompt=PROMPT, negative_prompt="", quantization="disabled",
@@ -182,6 +188,9 @@ class GraphError(RuntimeError):
 def generate(args):
     started = time.monotonic()
     frames = aligned_frames(duration(args.audio))
+    configured_limit = os.getenv("IT_MAX_FRAMES")
+    if configured_limit and frames > int(configured_limit):
+        raise ValueError("Audio exceeds the configured IT_MAX_FRAMES budget")
     total, available = memory_bytes()
     free_vram, vram, arch, _ = gpu_info()
     frame_bytes = frames * args.width * args.height * 3 * 4

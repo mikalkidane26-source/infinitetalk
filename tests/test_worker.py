@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from generate import aligned_frames, build_graph
@@ -46,3 +46,10 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(graph["sample"]["inputs"]["steps"], 4)
             self.assertEqual(graph["video"]["inputs"]["frame_rate"], 50 if rife else 25)
             self.assertEqual("rife" in graph, rife)
+
+
+    @patch.dict("os.environ", {"IT_ATTENTION": "sdpa", "IT_BLOCKSWAP": "40"})
+    def test_gpu_settings_override_detected_defaults(self):
+        graph = build_graph("img", "wav", "out", 720, 1280, 153, "12.0", 32768, False, 4)
+        self.assertEqual(graph["model"]["inputs"]["attention_mode"], "sdpa")
+        self.assertEqual(graph["swap"]["inputs"]["blocks_to_swap"], 40)

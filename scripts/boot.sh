@@ -62,9 +62,16 @@ trap 'kill "$comfy_pid" "$logs_pid" 2>/dev/null || true' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+boot_timeout=${IT_SETUP_TIMEOUT:-${IT_BOOT_TIMEOUT_SECONDS:-3600}}
+if [[ ! "$boot_timeout" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Délai de démarrage invalide.\n' >&2
+  arreter_machine || true
+  exit 1
+fi
+
 debut=$SECONDS
 until curl --silent --fail --max-time 3 http://127.0.0.1:8188/system_stats >/dev/null; do
-  if ! kill -0 "$comfy_pid" 2>/dev/null || (( SECONDS - debut >= ${IT_BOOT_TIMEOUT_SECONDS:-3600} )); then
+  if ! kill -0 "$comfy_pid" 2>/dev/null || (( SECONDS - debut >= boot_timeout )); then
     printf 'ComfyUI indisponible. Consultation : %s/comfyui.log\n' "$logs" >&2
     arreter_machine || true
     exit 1
