@@ -21,13 +21,29 @@ checkout() {
 }
 
 installer_environnement() {
-  checkout comfyanonymous/ComfyUI 72212fef660bcd7d9702fa52011d089c027a64d8 "$comfy"
+  checkout comfyanonymous/ComfyUI 96489a738aa2b10cf8505d63348543d5d9e0595a "$comfy"
   python -m venv --system-site-packages "$venv"
   local nodes="$comfy/custom_nodes"
   checkout kijai/ComfyUI-WanVideoWrapper a7439db30bed0c5b5fa437d77ae8a7bb220dfd00 "$nodes/ComfyUI-WanVideoWrapper"
   checkout kijai/ComfyUI-KJNodes a0fc6e47bdb6dd7419fcee52f711b378f67142d4 "$nodes/ComfyUI-KJNodes"
   checkout Kosinkadink/ComfyUI-VideoHelperSuite 775ae691ecbab6a6d09a2c186f95d130cf8a10d3 "$nodes/ComfyUI-VideoHelperSuite"
   checkout Fannovel16/ComfyUI-Frame-Interpolation 26545cc2dd95bc3d27f056016300673bdeee78f5 "$nodes/ComfyUI-Frame-Interpolation"
+
+  # WanVideoWrapper, VideoHelperSuite and KJNodes require these interfaces.
+  "$python" - "$comfy" <<'PY'
+import ast
+from pathlib import Path
+import sys
+
+for rel, symbol in [("comfy/ldm/flux/math.py", "apply_rope1"),
+                    ("comfy/ldm/modules/attention.py", "wrap_attn"),
+                    ("comfy_api/v0_0_2/__init__.py", "IO")]:
+    tree = ast.parse((Path(sys.argv[1]) / rel).read_text())
+    if not any((isinstance(n, ast.FunctionDef) and n.name == symbol) or
+               (isinstance(n, ast.alias) and (n.asname or n.name) == symbol)
+               for n in ast.walk(tree)):
+        sys.exit(f"ComfyUI incompatible: {rel} lacks {symbol}")
+PY
 
   local contraintes
   contraintes=$(mktemp)

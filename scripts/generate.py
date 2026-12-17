@@ -140,8 +140,25 @@ def run_graph(graph, frames, deadline):
     try:
         prompt_id = comfy_request("/prompt", {"prompt": graph})["prompt_id"]
     except urllib.error.HTTPError as error:
-        detail = json.loads(error.read()).get("node_errors", {})
-        raise RuntimeError(f"ComfyUI rejected graph ({error.code}), nodes: {', '.join(detail)}") from None
+        # A missing class is reported in error.details with empty node_errors.
+        # Keep messages limited to our own node names, never server input or URLs.
+        try:
+            with error:
+                response = json.loads(error.read(65536))
+        except (ValueError, UnicodeError):
+            response = {}
+        if not isinstance(response, dict):
+            response = {}
+        nodes = response.get("node_errors")
+        failed = [key for key in graph if isinstance(nodes, dict) and key in nodes]
+        reason = response.get("error")
+        if not failed and isinstance(reason, dict):
+            failed = [key for key in graph if reason.get("details") == f"Node ID '#{key}'"]
+        if len(failed) == 1:
+            key = failed[0]
+            raise GraphError(key, f"HTTP {error.code}, {graph[key]['class_type']}") from None
+        names = ", ".join(failed) or "unknown"
+        raise RuntimeError(f"ComfyUI rejected graph ({error.code}), nodes: {names}") from None
 
     while time.monotonic() < deadline:
         if LOG.exists():

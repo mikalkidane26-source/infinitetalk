@@ -1,14 +1,31 @@
+import io
 import sys
+from urllib.error import HTTPError
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from generate import aligned_frames, build_graph
+from generate import GraphError, aligned_frames, build_graph, run_graph
 from worker import upload
 
 
 class WorkerTests(unittest.TestCase):
+    def test_missing_rife_can_fall_back_without_exposing_server_text(self):
+        body = b"""{"error":{"details":"Node ID '#rife'","message":"private"},"node_errors":{}}"""
+        error = HTTPError("http://localhost", 400, "invalid", {}, io.BytesIO(body))
+        with patch("generate.comfy_request", side_effect=error), self.assertRaises(GraphError) as caught:
+            run_graph({"rife": {"class_type": "RIFE VFI"}}, 81, 0)
+        self.assertEqual(caught.exception.node, "rife")
+        self.assertNotIn("private", str(caught.exception))
+
+    def test_missing_required_node_is_fatal(self):
+        body = b'{"node_errors":{"sample":{"errors":[]}}}'
+        error = HTTPError("http://localhost", 400, "invalid", {}, io.BytesIO(body))
+        with patch("generate.comfy_request", side_effect=error), self.assertRaises(GraphError) as caught:
+            run_graph({"sample": {"class_type": "WanVideoSampler"}}, 81, 0)
+        self.assertEqual(caught.exception.node, "sample")
+
     def test_windows(self):
         for seconds, frames in [(0.5, 81), (81 / 25, 81), (3.241, 153), (153 / 25, 153),
                                 (153 / 25 + .001, 225), (50, 1305)]:
